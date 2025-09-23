@@ -1,5 +1,6 @@
 import os
 from typing import Tuple
+import torch
 
 # Select transcription engine from environment variable
 TRANSCRIBE_ENGINE = os.getenv("TRANSCRIBE_ENGINE", "whisper").lower()
@@ -18,20 +19,25 @@ except Exception:
 
 
 def transcribe_whisper(wav_path: str, model_name: str = "base") -> Tuple[str, float]:
-    """Transcribe audio using OpenAI Whisper."""
+    """Transcribe audio using OpenAI Whisper with GPU + FP16 if available."""
     if whisper is None:
         raise RuntimeError("Whisper not installed.")
-    
-    model = whisper.load_model(model_name)
-    result = model.transcribe(wav_path)
+
+    import torch
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    dtype = "float16" if device == "cuda" else "float32"
+
+    print(f"[Whisper] Using device: {device.upper()}, Precision: {dtype.upper()}")
+
+    model = whisper.load_model(model_name, device=device)
+
+    result = model.transcribe(wav_path, fp16=(device == "cuda"))
     text = (result.get("text") or "").strip()
-    
-    # Whisper returns segments with timings; approximate duration
-    duration = 0.0
-    for seg in result.get("segments", []):
-        duration += float(seg.get("end", 0) - seg.get("start", 0))
-    
+
+    duration = sum(float(seg.get("end", 0) - seg.get("start", 0)) for seg in result.get("segments", []))
     return text, duration
+
+
 
 
 def transcribe_google(wav_path: str, language_code: str = "en-US") -> Tuple[str, float]:
@@ -64,5 +70,8 @@ def transcribe(wav_path: str) -> Tuple[str, float]:
     """Unified transcribe function that selects engine dynamically."""
     engine = TRANSCRIBE_ENGINE
     if engine == "google":
+        print("[Transcribe] Engine: Google Cloud Speech")
         return transcribe_google(wav_path)
+    
+    print("[Transcribe] Engine: Whisper")
     return transcribe_whisper(wav_path)

@@ -2,6 +2,8 @@ import os
 import json
 import streamlit as st
 import matplotlib.pyplot as plt
+import pandas as pd
+from pathlib import Path
 
 from src.stt import transcribe
 from src.nlp import summarize_stats
@@ -9,34 +11,40 @@ from src.voice import analyze_voice
 from src.posture import analyze_posture
 from src.feedback import generate_feedback
 from src.youtube_search import search_videos, best_timestamps
-from src.audio import extract_wav_from_video # This will be needed for your full pipeline
-
+from src.audio import extract_wav_from_video
 
 # --- Streamlit UI ---
 st.set_page_config(page_title="AI Debate Coach", page_icon="🎤", layout="wide")
 st.title("AI Debate Coach 🎤")
 
-uploaded_file = st.file_uploader("Upload Debate Video (MP4, WAV, MP3)", type=["mp4", "wav", "mp3"])
+uploaded_file = st.file_uploader(
+    "Upload Debate Video/Audio (MP4, WAV, MP3)", 
+    type=["mp4", "wav", "mp3"]
+)
 
 if uploaded_file:
+    file_bytes = uploaded_file.read()  # ✅ read once
+    file_suffix = Path(uploaded_file.name).suffix or ".mp4"
+
     # --- Processing pipeline ---
     with st.status("Processing video...", expanded=True) as status:
-        # Save file temporarily
-        input_path = os.path.join("temp", uploaded_file.name)
+        # Save raw input temporarily
         os.makedirs("temp", exist_ok=True)
+        safe_name = Path(uploaded_file.name).name  # ✅ prevent directory traversal
+        input_path = os.path.join("temp", safe_name)
         with open(input_path, "wb") as f:
-            f.write(uploaded_file.read())
+            f.write(file_bytes)
 
         status.update(label="Extracting audio...")
-        wav_path = extract_wav_from_video(uploaded_file.read())
-        
+        wav_path = extract_wav_from_video(file_bytes, in_suffix=file_suffix)
+
         status.update(label="Transcribing (STT)...")
         text, duration = transcribe(wav_path)
         st.success("Transcription complete.")
 
         status.update(label="Analyzing transcript (NLP)...")
         nlp_stats = summarize_stats(text, duration)
-        
+
         status.update(label="Analyzing voice...")
         voice_stats = analyze_voice(wav_path)
 
@@ -44,7 +52,6 @@ if uploaded_file:
         posture_stats = analyze_posture(input_path)
 
         status.update(label="Searching YouTube...")
-        # Re-integrating the YouTube search functionality
         yt_items = search_videos(nlp_stats.get("keywords", [])[:5], max_results=5)
         for it in yt_items:
             ts = best_timestamps(it["video_id"], nlp_stats.get("keywords", []), top_k=2)
@@ -78,9 +85,8 @@ if uploaded_file:
         ax.set_xlabel("Filler")
         ax.set_ylabel("Count")
     st.pyplot(fig)
-    
+
     st.subheader("Voice Analysis")
-    voice_stats = analyze_voice(input_path)
     pitch = voice_stats.get("pitch", {})
     st.metric("Pitch Mean (Hz)", f"{pitch.get('mean', 0):.1f}")
     st.metric("Pitch Std (Hz)", f"{pitch.get('std', 0):.1f}")
@@ -104,7 +110,6 @@ if uploaded_file:
         st.warning("No YouTube API key configured or no results found.")
 
     st.subheader("Improvement Tips")
-    tips = generate_feedback(nlp_stats, voice_stats, posture_stats)
     for t in tips:
         st.markdown(f"- {t}")
 
@@ -121,10 +126,14 @@ if uploaded_file:
         file_name="debate_report.json",
         mime="application/json",
     )
-    
-    # Clean up temporary files
-    os.remove(input_path)
-    os.remove(wav_path)
+
+    # --- Clean up temporary files safely ---
+    for path in [input_path, wav_path]:
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except Exception as e:
+            st.warning(f"Could not delete temp file {path}: {e}")
 
 else:
-    st.info("Upload a video to get started.")
+    st.info("Upload a video/audio file to get started.")

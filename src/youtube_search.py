@@ -1,9 +1,13 @@
 import os
 from typing import List, Dict
 from googleapiclient.discovery import build
-from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api import YouTubeTranscriptApi, TranscriptsDisabled, NoTranscriptFound
+from dotenv import load_dotenv  # ✅ for .env support
 
-# Load YouTube API key from environment
+# Load .env file (must be in project root)
+load_dotenv()
+
+# Load YouTube API key from environment (.env file)
 API_KEY = os.getenv("YOUTUBE_API_KEY", "")
 
 
@@ -19,10 +23,11 @@ def search_videos(queries: List[str], max_results: int = 5) -> List[Dict]:
         List[Dict]: List of video metadata (video_id, title, channel, url).
     """
     if not API_KEY:
-        return []
+        print("⚠️ Missing YOUTUBE_API_KEY in .env")
+        return []  # ✅ fail gracefully if key missing
     
     yt = build("youtube", "v3", developerKey=API_KEY)
-    q = " ".join(queries)[:200]  # Limit query length
+    q = " ".join(queries)[:200] if queries else "public speaking tips"  # ✅ fallback query
     
     resp = yt.search().list(
         q=q, part="snippet", type="video", maxResults=max_results
@@ -55,13 +60,18 @@ def best_timestamps(video_id: str, keywords: List[str], top_k: int = 3) -> List[
     Returns:
         List[int]: List of matching timestamps in seconds.
     """
-    try:
-        caps = YouTubeTranscriptApi.get_transcript(video_id, languages=["en"])
-    except Exception:
+    if not keywords:
         return []
     
+    try:
+        caps = YouTubeTranscriptApi.get_transcript(video_id, languages=["en"])
+    except (TranscriptsDisabled, NoTranscriptFound):
+        return []  # ✅ no captions available
+    except Exception:
+        return []  # ✅ any other error
+    
     hits = []
-    keyset = {k.lower() for k in keywords}
+    keyset = {k.lower() for k in keywords if k}
     
     for c in caps:
         t = c.get("start", 0)
@@ -69,4 +79,4 @@ def best_timestamps(video_id: str, keywords: List[str], top_k: int = 3) -> List[
         if any(k in text for k in keyset):
             hits.append(int(t))
     
-    return hits[:top_k]
+    return sorted(hits)[:top_k]
