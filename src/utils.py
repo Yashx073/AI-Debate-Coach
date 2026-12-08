@@ -1,34 +1,19 @@
+"""Temporary path and environment helpers for standalone scripts."""
+
 import os
-import tempfile
 from contextlib import contextmanager
-from dotenv import load_dotenv
-
-
-load_dotenv()
-
-
-FILLERS = [
-"um", "uh", "er", "ah", "like", "you know", "kind of", "sort of", "so",
-"actually", "literally", "basically"
-]
-
-
-IDEAL_WPM_RANGE = (120, 160)
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 
 @contextmanager
 def named_tempfile(suffix: str = ""):
-    f = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    with NamedTemporaryFile(delete=False, suffix=suffix) as handle:
+        name = handle.name
     try:
-        f.close()
-        yield f.name
+        yield name
     finally:
-        try:
-            os.unlink(f.name)
-        except FileNotFoundError:
-            pass
-
-
+        Path(name).unlink(missing_ok=True)
 
 
 def safe_get_env(key: str, default: str = ""):

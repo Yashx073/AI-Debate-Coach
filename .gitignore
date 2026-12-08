@@ -1,2 +1,17 @@
 .venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
 .env
+.env.*
+!.env.sample
+.streamlit/secrets.toml
+/temp/
+*.mp3
+*.mp4
+*.wav
+.ipynb_checkpoints/
+.DS_Store

@@ -1,27 +1,48 @@
-# Save this as download_demo.py in your project folder
+"""Fetch the short JFK speech fixture from OpenAI Whisper and convert it to WAV."""
+
+import hashlib
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import requests
-import os
 
-DEMO_VIDEO_URL = "https://www.learningcontainer.com/wp-content/uploads/2020/05/sample-mp4-file.mp4"
-FILE_NAME = "sample-mp4-file.mp4"
+SOURCE = "https://raw.githubusercontent.com/openai/whisper/v20250625/tests/jfk.flac"
+SHA256 = "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715"
 
-def download_demo_file():
-    print("Downloading demo video...")
-    try:
-        response = requests.get(DEMO_VIDEO_URL, stream=True)
-        response.raise_for_status() # Check for request errors
 
-        with open(FILE_NAME, 'wb') as f:
-            for chunk in response.iter_content(chunk_size=8192):
-                f.write(chunk)
-        print(f"✅ Download complete! File saved as {FILE_NAME}")
+def download_demo_file(destination=Path("sample-speech.wav")):
+    destination = Path(destination)
+    with TemporaryDirectory(dir=destination.parent) as directory:
+        source = Path(directory) / "speech.flac"
+        with requests.get(SOURCE, timeout=30) as response:
+            response.raise_for_status()
+            if hashlib.sha256(response.content).hexdigest() != SHA256:
+                raise ValueError("The downloaded fixture differs from the expected speech sample.")
+            source.write_bytes(response.content)
+        wav = Path(directory) / "speech.wav"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-i",
+                str(source),
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                str(wav),
+            ],
+            check=True,
+        )
+        wav.replace(destination)
+    return destination
 
-    except requests.exceptions.RequestException as e:
-        print(f"❌ Error downloading file: {e}")
-        print("Please check your internet connection or try a different URL.")
-    except Exception as e:
-        print(f"❌ An unexpected error occurred: {e}")
 
 if __name__ == "__main__":
-    download_demo_file()
+    try:
+        print(f"Saved {download_demo_file()}")
+    except (requests.RequestException, OSError, subprocess.CalledProcessError, ValueError) as exc:
+        raise SystemExit(f"Could not prepare the demo recording: {exc}") from exc

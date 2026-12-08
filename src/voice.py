@@ -1,38 +1,37 @@
+"""Acoustic measurements on the normalized-format mono recording."""
+
 import numpy as np
-import librosa
-from typing import Dict
+import parselmouth
 
 
-def analyze_voice(wav_path: str) -> Dict:
-    """Compute basic voice features: pitch stats, speaking rate proxy, energy."""
-    y, sr = librosa.load(wav_path, sr=16000, mono=True)
-    
-    # Energy
-    rms = librosa.feature.rms(y=y)[0]
-    energy_mean = float(np.mean(rms))
+def analyze_voice(wav_path):
+    sound = parselmouth.Sound(str(wav_path))
+    samples = sound.values[0]
+    # Each 20 ms frame contributes one RMS observation to the quiet-time estimate.
+    width = max(1, round(sound.sampling_frequency * 0.02))
+    frame_starts = np.arange(0, samples.size, width)
+    lengths = np.minimum(width, samples.size - frame_starts)
+    rms = np.sqrt(np.add.reduceat(samples**2, frame_starts) / lengths)
+    threshold = max(0.001, float(np.percentile(rms, 95)) * 0.1)
 
-    # Pitch (F0) using librosa piptrack as a simple proxy
-    S = np.abs(librosa.stft(y))
-    pitches, magnitudes = librosa.piptrack(S=S, sr=sr)
-    pitch_vals = pitches[magnitudes > np.median(magnitudes)]
-    pitch_vals = pitch_vals[pitch_vals > 0]
-    
-    if len(pitch_vals) == 0:
-        pitch_stats = {"mean": 0.0, "min": 0.0, "max": 0.0, "std": 0.0}
-    else:
-        pitch_stats = {
-            "mean": float(np.mean(pitch_vals)),
-            "min": float(np.min(pitch_vals)),
-            "max": float(np.max(pitch_vals)),
-            "std": float(np.std(pitch_vals)),
-        }
-
-    # Pause proxy: proportion of low-energy frames
-    thresh = np.percentile(rms, 20)
-    pause_ratio = float(np.mean(rms < thresh))
-
+    pitch = {}
+    if sound.duration >= 0.06:
+        frequencies = sound.to_pitch(
+            time_step=0.01, pitch_floor=65, pitch_ceiling=500
+        ).selected_array["frequency"]
+        voiced = frequencies[frequencies > 0]
+        if voiced.size:
+            pitch = {
+                key: round(float(fn(voiced)), 2)
+                for key, fn in (
+                    ("mean", np.mean),
+                    ("min", np.min),
+                    ("max", np.max),
+                    ("std", np.std),
+                )
+            }
     return {
-        "energy_mean": energy_mean,
-        "pitch": pitch_stats,
-        "pause_ratio": pause_ratio,
+        "energy_mean": float(rms.mean()),
+        "pitch": pitch,
+        "pause_ratio": float(np.mean(rms < threshold)),
     }

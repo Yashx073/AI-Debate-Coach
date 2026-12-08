@@ -1,49 +1,35 @@
-def generate_feedback(nlp_stats, voice_stats, posture_stats):
-    """Generate human-readable improvement tips."""
+def generate_feedback(nlp_stats, voice_stats=None, posture_stats=None):
+    """Suggest a rehearsal exercise only when the associated measurement exists."""
     tips = []
+    wpm = nlp_stats.get("wpm")
+    if wpm is not None and wpm < 110:
+        tips.append(
+            "Rehearse the opening twice. On the second pass, shorten the gaps inside each sentence."
+        )
+    elif wpm is not None and wpm > 170:
+        tips.append("Pause for one beat after each claim so listeners can follow the evidence.")
 
-    # Speed feedback
-    wpm = nlp_stats.get("wpm", 0)
-    if wpm < 110:
-        tips.append("Try speaking faster for more energy.")
-    elif wpm > 170:
-        tips.append("Try slowing down for better clarity.")
+    fillers = nlp_stats.get("fillers", {})
+    if fillers:
+        word = max(fillers, key=fillers.get)
+        tips.append(
+            f"Read the sentences containing “{word}” aloud. Where it adds no meaning, try a silent pause."
+        )
 
-    # Fillers
-    if sum(nlp_stats.get("fillers", {}).values()) > 5:
-        tips.append("Reduce filler words like 'um', 'uh', or 'like'.")
+    variation = (voice_stats or {}).get("pitch", {}).get("std")
+    if variation is not None and variation < 20:
+        tips.append(
+            "Choose one word in your main claim to emphasize, then record it again and listen for the change in pitch."
+        )
 
-    # Sentiment
-    sentiment = nlp_stats.get("sentiment")
-    if sentiment == "negative":
-        tips.append("Tone sounded negative; aim for more positive framing.")
-    elif sentiment == "neutral":
-        tips.append("Tone was neutral; add more emphasis for persuasion.")
+    visible = (posture_stats or {}).get("facing_camera_ratio")
+    if visible is not None and visible < 0.5:
+        tips.append(
+            "A face was visible in fewer than half the sampled frames. Check the camera angle and lighting for your next take."
+        )
 
-    # Topic feedback
-    topic = nlp_stats.get("topic")
-    if topic != "N/A":
-        tips.append(f"Main topic detected: {topic}. Stay focused to strengthen arguments.")
-
-    # Party feedback
-    party = nlp_stats.get("party")
-    if party != "N/A":
-        tips.append(f"Your language leaned towards {party}; balance it for broader appeal.")
-
-    # Role feedback
-    role = nlp_stats.get("role")
-    if role != "N/A":
-        tips.append(f"Predicted role: {role}. Adjust speaking style accordingly.")
-
-    # Voice
-    if voice_stats:
-        pitch_std = voice_stats.get("pitch", {}).get("std", 0)
-        if pitch_std < 20:
-            tips.append("Pitch variation was low; add more vocal variety.")
-
-    # Posture
-    if posture_stats:
-        if posture_stats.get("confidence", 0) < 0.5:
-            tips.append("Body language seemed hesitant; keep an upright confident posture.")
-
+    if not tips:
+        tips.append(
+            "Record a second take with a pause between your claim and its strongest piece of evidence. Compare the two deliveries."
+        )
     return tips

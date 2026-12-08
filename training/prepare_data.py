@@ -1,35 +1,31 @@
+"""Standardize the cleaned transcripts and create deterministic training and test sets."""
+
+import argparse
+from pathlib import Path
+
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
-# --- Load cleaned debate dataset ---
-debate_df = pd.read_csv("data/debates_clean.csv")
 
-# --- Standardize column names ---
-debate_df.rename(columns={
-    "discourse_without_names": "text",
-    "Party": "party",
-    "Topic": "topic",
-    "Speaker": "speaker"
-}, inplace=True)
+def prepare_data(directory):
+    frame = pd.read_csv(directory / "debates_clean.csv").rename(
+        columns={
+            "discourse_without_names": "text",
+            "Party": "party",
+            "Topic": "topic",
+            "Speaker": "speaker",
+        }
+    )
+    frame = frame.loc[frame["text"].fillna("").str.strip().ne("")]
+    train, test = train_test_split(frame, test_size=0.2, random_state=42, stratify=frame["party"])
+    for name, subset in [("debates_standardized", frame), ("train", train), ("test", test)]:
+        subset.to_csv(directory / f"{name}.csv", index=False)
+    print(f"Prepared {len(train)} training rows and {len(test)} test rows.")
 
-# --- Drop empty rows (if any) ---
-debate_df.dropna(subset=["text"], inplace=True)
 
-# --- Save standardized version (so all models use same file) ---
-debate_df.to_csv("data/debates_standardized.csv", index=False)
-
-# --- Train/Test Split ---
-train_df, test_df = train_test_split(
-    debate_df,
-    test_size=0.2,
-    random_state=42,
-    stratify=debate_df["party"]
-)
-
-# --- Save train/test datasets ---
-train_df.to_csv("data/train.csv", index=False)
-test_df.to_csv("data/test.csv", index=False)
-
-print("✅ Data prepared and saved")
-print(f"Training samples: {len(train_df)}")
-print(f"Testing samples: {len(test_df)}")
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "data"
+    )
+    prepare_data(parser.parse_args().data_dir)

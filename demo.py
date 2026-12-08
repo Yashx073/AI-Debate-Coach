@@ -1,7 +1,8 @@
-import mediapipe as mp
-import tensorflow as tf
-import numpy as np
+"""Print a complete sample report without downloading a speech model."""
 
-print("mediapipe:", mp.__version__)
-print("tensorflow:", tf.__version__)
-print("numpy:", np.__version__)
+import json
+
+from src.analysis import SAMPLE_SECONDS, SAMPLE_TEXT, analyze_transcript
+
+if __name__ == "__main__":
+    print(json.dumps(analyze_transcript(SAMPLE_TEXT, SAMPLE_SECONDS), indent=2))

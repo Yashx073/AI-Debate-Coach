@@ -1,67 +1,44 @@
+"""Sample an MP4 across its running time and measure visible facial landmarks."""
+
+import math
+
 import cv2
-import numpy as np
 import mediapipe as mp
-from typing import Dict
+import numpy as np
 
 
-def _iter_frames(video_path: str, max_frames: int = 600, step: int = 3):
-    """Yield frames from a video in RGB format, skipping by step."""
-    cap = cv2.VideoCapture(video_path)
-    i = 0
-    while cap.isOpened() and i < max_frames:
-        ret, frame = cap.read()
-        if not ret:
-            break
-        if i % step == 0:
-            yield cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        i += 1
-    cap.release()
-
-
-def analyze_posture(video_path: str) -> Dict:
-    """
-    Analyze posture from a video.
-    Returns:
-        - facing_camera_ratio: proportion of frames with detected face
-        - avg_head_tilt_deg: average head tilt (eye alignment) in degrees
-    """
-    facing_count = 0
+def analyze_posture(video_path, max_frames=60):
+    capture = cv2.VideoCapture(str(video_path))
     total = 0
     tilts = []
-
-    mp_face = mp.solutions.face_mesh
-
-    with mp_face.FaceMesh(
-        static_image_mode=False,
-        max_num_faces=1,
-        refine_landmarks=True
-    ) as fm:
-        for frame in _iter_frames(video_path):
-            total += 1
-            res = fm.process(frame)
-
-            if res.multi_face_landmarks:
-                facing_count += 1
-
-                # Approx head tilt using eye corners (landmarks 33 = right eye, 263 = left eye)
-                h, w, _ = frame.shape
-                lms = res.multi_face_landmarks[0].landmark
-                try:
-                    r_eye = lms[33]
-                    l_eye = lms[263]
-                    p1 = np.array([r_eye.x * w, r_eye.y * h])
-                    p2 = np.array([l_eye.x * w, l_eye.y * h])
-                    dy = p2[1] - p1[1]
-                    dx = p2[0] - p1[0]
-                    angle = np.degrees(np.arctan2(dy, dx))
-                    tilts.append(angle)
-                except Exception:
-                    pass
-
-    facing_ratio = float(facing_count / total) if total else 0.0
-    avg_tilt = float(np.mean(tilts)) if tilts else 0.0
-
+    try:
+        count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+        if count <= 0:
+            return {"frames_sampled": 0, "facing_camera_ratio": None, "avg_head_tilt_deg": None}
+        positions = np.linspace(0, count - 1, min(count, max_frames), dtype=int)
+        with mp.solutions.face_mesh.FaceMesh(static_image_mode=True, max_num_faces=1) as mesh:
+            for position in positions:
+                capture.set(cv2.CAP_PROP_POS_FRAMES, int(position))
+                ok, frame = capture.read()
+                if not ok:
+                    continue
+                height, width = frame.shape[:2]
+                if width > 640:
+                    frame = cv2.resize(frame, (640, max(1, round(height * 640 / width))))
+                result = mesh.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                total += 1
+                if result.multi_face_landmarks:
+                    landmarks = result.multi_face_landmarks[0].landmark
+                    left, right = landmarks[33], landmarks[263]
+                    dy = (right.y - left.y) * height
+                    dx = (right.x - left.x) * width
+                    tilts.append(math.degrees(math.atan2(abs(dy), abs(dx))))
+    except cv2.error as exc:
+        raise ValueError("Could not read the video frames.") from exc
+    finally:
+        capture.release()
     return {
-        "facing_camera_ratio": facing_ratio,
-        "avg_head_tilt_deg": avg_tilt,
+        "frames_sampled": total,
+        "facing_camera_ratio": len(tilts) / total if total else None,
+        "avg_head_tilt_deg": round(sum(tilts) / len(tilts), 1) if tilts else None,
     }
